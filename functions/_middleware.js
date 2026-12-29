@@ -22,6 +22,12 @@
  * Single-user app; good enough by design.
  */
 
+// Project parked (2026-12-29): the whole /api/* surface is closed, for every
+// caller and every method, before any other check. Origin/Sec-Fetch-Site are
+// forgeable, so the gate below must not be the only guard on paid AI keys.
+// To reopen: add real authentication first, then set this to false.
+const API_CLOSED = true
+
 const ALLOWED_HOST_SUFFIXES = ['health-hub-dwz.pages.dev']
 const ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
@@ -39,6 +45,10 @@ function corsJson(data, status) {
       'Access-Control-Allow-Headers': 'Content-Type, X-Health-Key',
     },
   })
+}
+
+function decodeURIComponentSafe(value) {
+  try { return decodeURIComponent(value) } catch { return value }
 }
 
 function hostAllowed(value) {
@@ -92,9 +102,13 @@ async function rateLimited(context, limit) {
 
 export async function onRequest(context) {
   const { request } = context
-  if (request.method === 'OPTIONS') return context.next()
-
   const path = new URL(request.url).pathname
+
+  if (API_CLOSED && /^\/+api(\/|$)/i.test(decodeURIComponentSafe(path))) {
+    return corsJson({ error: 'closed' }, 503)
+  }
+
+  if (request.method === 'OPTIONS') return context.next()
 
   // ONLY the /api/* surface (the proxy to the VPS + Gemini) is gated. Static
   // assets and the app shell must always load — a fresh page load / PWA launch
